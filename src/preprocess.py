@@ -230,6 +230,7 @@ def build_dataloaders(config: DataConfig) -> Dict[str, object]:
         batch_size=config.batch_size,
         shuffle=True,          # shuffle training data each epoch
         num_workers=config.num_workers,
+        persistent_workers=config.num_workers > 0,
         pin_memory=pin_memory,
     )
     val_loader = DataLoader(
@@ -237,6 +238,7 @@ def build_dataloaders(config: DataConfig) -> Dict[str, object]:
         batch_size=config.batch_size,
         shuffle=False,         # no shuffle for evaluation
         num_workers=config.num_workers,
+        persistent_workers=config.num_workers > 0,
         pin_memory=pin_memory,
     )
     test_loader = DataLoader(
