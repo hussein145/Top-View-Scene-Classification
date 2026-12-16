@@ -50,7 +50,7 @@ class DataConfig:
 # build the exact paths
     @property
     def data_dir(self) -> Path:
-        return self.root_dir / "data"
+        return self.root_dir / "Data"
     @property
     def train_images_dir(self) -> Path:
         return self.data_dir / "data"

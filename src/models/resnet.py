@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+from ..preprocess import build_dataloaders
 
 class BasicBlock(nn.Module):
   expansion = 1;
@@ -28,16 +29,16 @@ class BasicBlock(nn.Module):
 class BottleNeck(nn.Module):
   expansion = 4
   def __init__(self, in_channels, out_channels, stride=1):
-    super(BasicBlock, self).__init__()
+    super(BottleNeck, self).__init__()
 
-    self.conv1 = nn.Conv2d(in_channels,out_channels,kernel_size=1,stride=1,padding=1,bias=False)
+    self.conv1 = nn.Conv2d(in_channels,out_channels,kernel_size=1,stride=1,bias=False)
     self.bn1 = nn.BatchNorm2d(out_channels)
 
     self.conv2 = nn.Conv2d(out_channels,out_channels,kernel_size=3,stride=stride,padding=1,bias=False)
     self.bn2 = nn.BatchNorm2d(out_channels)
 
-    self.conv3 = nn.Conv2d(out_channels,out_channels*self.expansion,kernel_size=1,stride=1,padding=1,bias=False)
-    self.bn3 = nn.BatchNorm2d(out_channels)
+    self.conv3 = nn.Conv2d(out_channels,out_channels*self.expansion,kernel_size=1,stride=1,bias=False)
+    self.bn3 = nn.BatchNorm2d(out_channels*self.expansion)
 
     self.shortcut = nn.Sequential()
     if stride != 1 or in_channels != out_channels*self.expansion:
@@ -91,5 +92,5 @@ class ResNet(nn.Module):
     return out
 
 def ResNet18():
-    return ResNet(BasicBlock, [2, 2, 2, 2],num_classes=12,num_channels=3)
+    return ResNet(BasicBlock, [2, 2, 2, 2],num_classes=11,num_channels=3)
 
