@@ -14,7 +14,7 @@ model = MODELS[name]().to(device)
 loss_fn = torch.nn.CrossEntropyLoss()
 optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
 
-os.makedirs("outputs", exist_ok=True)
+os.makedirs("outputs/checkpoints", exist_ok=True)
 loader = data["train_loader"]
 print("Training on", device)
 
@@ -25,5 +25,5 @@ for epoch in range(10):
         loss_fn(model(images.to(device)), labels.to(device)).backward()
         optimizer.step()
         print(f"epoch {epoch + 1}/10, batch {i}/{len(loader)}", end="\r", flush=True)
-    torch.save(model.state_dict(), f"outputs/{name}_best.pt")
+    torch.save(model.state_dict(), f"outputs/checkpoints/{name}_best.pt")
     print(f"\nepoch {epoch + 1} saved")

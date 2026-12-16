@@ -1,5 +1,6 @@
-outputs/
+outputs/checkpoints/
 Data/
+Data.*
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
