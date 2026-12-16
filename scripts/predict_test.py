@@ -1,7 +1,7 @@
 import pandas as pd
 import torch
 from src.preprocess import DataConfig, build_dataloaders, ID_TO_LABEL
-from src.models.resnet import ResNet18   # change "resnet" to your file's name
+from src.models.resnet import ResNet18, ResNet34, ResNet50   # change "resnet" to your file's name
 
 data = build_dataloaders(DataConfig())
 device = "cuda" if torch.cuda.is_available() else "cpu"

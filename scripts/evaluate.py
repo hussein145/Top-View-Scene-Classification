@@ -1,12 +1,12 @@
 import torch
 from src.preprocess import DataConfig, build_dataloaders
-from src.models.resnet import ResNet18   # change "resnet" to your file's name
+from src.models.resnet import ResNet18, ResNet50, ResNet34   
 
 data = build_dataloaders(DataConfig())
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
-model = ResNet18().to(device)
-model.load_state_dict(torch.load("outputs/checkpoints/resnet18_best.pt", map_location=device))
+model = ResNet34().to(device)
+model.load_state_dict(torch.load("outputs/checkpoints/resnet34_best.pt", map_location=device))
 model.eval()
 
 correct = 0

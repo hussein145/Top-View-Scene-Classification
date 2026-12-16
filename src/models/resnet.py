@@ -97,3 +97,5 @@ def ResNet18():
 def ResNet50():
     return ResNet(BottleNeck, [3, 4, 6, 3],num_classes=11,num_channels=3)
 
+def ResNet34():
+    return ResNet(BasicBlock, [3, 4, 6, 3],num_classes=11,num_channels=3)

@@ -2,10 +2,11 @@ import os
 import sys
 import torch
 from src.preprocess import DataConfig, build_dataloaders
-from src.models.resnet import ResNet18, ResNet50
+from src.models.resnet import ResNet18, ResNet50, ResNet34
 
 MODELS = {"resnet18": ResNet18,
-          "resnet50": ResNet50}          # add each new model here
+            "resnet50": ResNet50,
+            "resnet34":ResNet34}          # add each new model here
 
 name = sys.argv[1]
 data = build_dataloaders(DataConfig())
