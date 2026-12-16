@@ -44,7 +44,7 @@ class DataConfig:
     root_dir: Path = Path(__file__).resolve().parents[1]
     image_size: int = 256 # resize images
     batch_size: int = 32
-    num_workers: int = 0 # how many background processes load data 
+    num_workers: int = 2 # how many background processes load data 
     val_size: float = 0.2 # fraction of training data used for validation.
     seed: int = 42 # random seed for reproducible splits.
 # build the exact paths
