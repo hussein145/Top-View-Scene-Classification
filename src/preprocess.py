@@ -146,13 +146,18 @@ def get_train_transforms(image_size: int = 256) -> transforms.Compose:
         transforms.Resize((image_size, image_size)),
         transforms.RandomResizedCrop(image_size, scale=(0.8, 1.0)),
         transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomVerticalFlip(p=0.2),
-        transforms.RandomRotation(degrees=15),
+        transforms.RandomVerticalFlip(p=0.5),
+        # Exact 0, 90, 180, or 270 degree rotations with zero black corner padding
+        transforms.RandomChoice([
+            transforms.RandomRotation((0, 0)),
+            transforms.RandomRotation((90, 90)),
+            transforms.RandomRotation((180, 180)),
+            transforms.RandomRotation((270, 270)),
+        ]),
         transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.05),
-        # convert to numbers.
         transforms.ToTensor(),
-        # normalize to scale pixel values to [-1, 1].
         transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+        transforms.RandomErasing(p=0.2, scale=(0.02, 0.15)),
     ])
 
 
