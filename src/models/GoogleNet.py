@@ -13,8 +13,8 @@ import torch
 from torch import nn
 from torch.utils.data import ConcatDataset, DataLoader
 
-from models.GoogleNet import GoogLeNet
-from preprocess import CLASS_NAMES, DataConfig, build_dataloaders
+from src.models.GoogleNet import GoogLeNet
+from src.preprocess import CLASS_NAMES, DataConfig, build_dataloaders
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "outputs"
 BEST_PATH = OUT_DIR / "best_googlenet.pth"
