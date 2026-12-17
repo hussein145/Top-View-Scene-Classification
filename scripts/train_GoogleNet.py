@@ -10,8 +10,8 @@ import pandas as pd
 import torch
 from torch import nn
 
-from models.GoogleNet import GoogLeNet
-from preprocess import CLASS_NAMES, DataConfig, build_dataloaders
+from src.preprocess import CLASS_NAMES, DataConfig, build_dataloaders
+from src.models.GoogleNet import GoogLeNet
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "outputs"
 BEST_PATH = OUT_DIR / "best_googlenet.pth"

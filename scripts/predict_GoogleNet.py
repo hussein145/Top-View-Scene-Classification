@@ -5,8 +5,8 @@ Put this file in src/ and run from the project folder:
 """
 import torch
 
-from models.GoogleNet import GoogLeNet
-from preprocess import CLASS_NAMES, DataConfig, build_dataloaders
+from src.models.GoogleNet import GoogLeNet
+from src.preprocess import CLASS_NAMES, DataConfig, build_dataloaders
 from train_GoogleNet import BEST_PATH, write_submission
 
 
