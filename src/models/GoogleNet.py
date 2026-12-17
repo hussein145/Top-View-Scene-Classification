@@ -1,158 +1,145 @@
 """
-Train GoogLeNet on 80% of the labeled data and validate on the remaining 20%.
-Run from src:  python train_GoogleNet.py            (60 epochs)
-               python train_GoogleNet.py --epochs 100
-               python train_GoogleNet.py --full     (train on 100%, keep the last epoch,
-                                                     writes submission_full.csv)
-"""
-import argparse
-from pathlib import Path
+An implementation of GoogLeNet / InceptionNet from scratch.
 
-import pandas as pd
+Programmed by Aladdin Persson <aladdin.persson at hotmail dot com>
+*    2020-04-07 Initial coding
+*    2022-12-20 Update comments, code revision, checked still works with latest PyTorch version
+"""
+
 import torch
 from torch import nn
-from torch.utils.data import ConcatDataset, DataLoader
-
-from src.models.GoogleNet import GoogLeNet
-from src.preprocess import CLASS_NAMES, DataConfig, build_dataloaders
-
-OUT_DIR = Path(__file__).resolve().parents[1] / "outputs"
-BEST_PATH = OUT_DIR / "best_googlenet.pth"
 
 
-def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None, scheduler=None):
-    """One pass over the data. Trains if an optimizer is given, otherwise only evaluates."""
-    training = optimizer is not None
-    model.train(training)
-    total_loss, total, preds, targets = 0.0, 0, [], []
+class GoogLeNet(nn.Module):
+    def __init__(self, aux_logits=True, num_classes=11):
+        super(GoogLeNet, self).__init__()
+        assert aux_logits == True or aux_logits == False
+        self.aux_logits = aux_logits
+        self.conv1 = conv_block(in_channels=3,out_channels=64,kernel_size=7,stride=2,padding=3)
 
-    for images, labels in loader:
-        images, labels = images.to(device), labels.to(device)
-        with torch.set_grad_enabled(training):
-            with torch.amp.autocast("cuda", enabled=device == "cuda"):
-                if training:
-                    aux1, aux2, out = model(images)
-                    loss = criterion(out, labels) + 0.3 * (
-                        criterion(aux1, labels) + criterion(aux2, labels))
-                else:
-                    out = model(images)
-                    loss = criterion(out, labels)
-        if training:
-            optimizer.zero_grad()
-            scaler.scale(loss).backward()
-            scaler.step(optimizer)
-            scaler.update()
-            scheduler.step()  # OneCycleLR steps every batch
+        self.maxpool1 = nn.MaxPool2d(kernel_size=3, stride=2, padding=1)
+        self.conv2 = nn.Sequential(
+            conv_block(64, 64, kernel_size=1),
+            conv_block(64, 192, kernel_size=3, stride=1, padding=1),
+        )
+        self.maxpool2 = nn.MaxPool2d(kernel_size=3, stride=2, padding=1)
 
-        total_loss += loss.item() * labels.size(0)
-        total += labels.size(0)
-        preds.extend(out.argmax(dim=1).cpu().tolist())
-        targets.extend(labels.cpu().tolist())
+        self.inception3a = Inception_block(192, 64, 96, 128, 16, 32, 32)
+        self.inception3b = Inception_block(256, 128, 128, 192, 32, 96, 64)
+        self.maxpool3 = nn.MaxPool2d(kernel_size=3, stride=2, padding=1)
 
-    accuracy = sum(p == t for p, t in zip(preds, targets)) / total
-    return total_loss / total, accuracy, preds, targets
+        self.inception4a = Inception_block(480, 192, 96, 208, 16, 48, 64)
+        self.inception4b = Inception_block(512, 160, 112, 224, 24, 64, 64)
+        self.inception4c = Inception_block(512, 128, 128, 256, 24, 64, 64)
+        self.inception4d = Inception_block(512, 112, 144, 288, 32, 64, 64)
+        self.inception4e = Inception_block(528, 256, 160, 320, 32, 128, 128)
+        self.maxpool4 = nn.MaxPool2d(kernel_size=3, stride=2, padding=1)
 
+        self.inception5a = Inception_block(832, 256, 160, 320, 32, 128, 128)
+        self.inception5b = Inception_block(832, 384, 192, 384, 48, 128, 128)
 
-def predict_tta(model, images):
-    """Average the 8 flips/rotations of each image (top-view has no fixed 'up')."""
-    probs = 0
-    for flipped in (images, images.flip(3)):
-        for k in range(4):
-            probs = probs + model(torch.rot90(flipped, k, (2, 3))).softmax(dim=1)
-    return probs / 8
+        self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
+        self.dropout = nn.Dropout(p=0.4)
+        self.fc1 = nn.Linear(1024, num_classes)
 
+        if self.aux_logits:
+            self.aux1 = InceptionAux(512, num_classes)
+            self.aux2 = InceptionAux(528, num_classes)
+        else:
+            self.aux1 = self.aux2 = None
 
-def write_submission(model, loader, config, device, filename="submission.csv"):
-    ids, names = [], []
-    model.eval()
-    with torch.no_grad():
-        for images, image_ids in loader:
-            names += [CLASS_NAMES[i] for i in predict_tta(model, images.to(device)).argmax(dim=1).tolist()]
-            ids += list(image_ids)
+    def forward(self, x):
+        x = self.conv1(x)
+        x = self.maxpool1(x)
+        x = self.conv2(x)
+        x = self.maxpool2(x)
 
-    columns, values = ["image_id", "label"], names
-    if config.sample_submission_csv.exists():
-        sample = pd.read_csv(config.sample_submission_csv)
-        columns = list(sample.columns[:2])
-        # if the sample uses numbers for classes, write numbers too
-        if pd.api.types.is_integer_dtype(sample[columns[1]]):
-            values = [CLASS_NAMES.index(n) for n in names]
+        x = self.inception3a(x)
+        x = self.inception3b(x)
+        x = self.maxpool3(x)
 
-    path = OUT_DIR / filename
-    pd.DataFrame({columns[0]: ids, columns[1]: values}).to_csv(path, index=False)
-    print(f"\nSubmission saved to {path}")
+        x = self.inception4a(x)
 
+        if self.aux_logits and self.training:
+            aux1 = self.aux1(x)
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--epochs", type=int, default=60)
-    parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--full", action="store_true",
-                        help="train on 100%% of the labeled data (no validation), keep the last epoch")
-    args = parser.parse_args()
+        x = self.inception4b(x)
+        x = self.inception4c(x)
+        x = self.inception4d(x)
 
-    torch.manual_seed(42)
-    OUT_DIR.mkdir(exist_ok=True)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    config = DataConfig(batch_size=args.batch_size, val_size=0.2, num_workers=4)
-    data = build_dataloaders(config)
-    print(f"device: {device} | train: {len(data['train_dataset'])} | "
-          f"val (20%): {len(data['val_dataset'])}")
+        if self.aux_logits and self.training:
+            aux2 = self.aux2(x)
 
-    if args.full:
-        # put the 20% back into training. NOTE: those images keep the validation
-        # transform (no augmentation) if preprocess.py gives val_dataset one.
-        full = ConcatDataset([data["train_dataset"], data["val_dataset"]])
-        data["train_loader"] = DataLoader(
-            full, batch_size=args.batch_size, shuffle=True, drop_last=True,
-            num_workers=config.num_workers, pin_memory=device == "cuda")
-        print(f"FULL mode: training on {len(full)} images (100%), no validation")
+        x = self.inception4e(x)
+        x = self.maxpool4(x)
+        x = self.inception5a(x)
+        x = self.inception5b(x)
+        x = self.avgpool(x)
+        x = x.reshape(x.shape[0], -1)
+        x = self.dropout(x)
+        x = self.fc1(x)
 
-    model = GoogLeNet(aux_logits=True, num_classes=len(CLASS_NAMES)).to(device)
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.05)
-    scheduler = torch.optim.lr_scheduler.OneCycleLR(
-        optimizer, max_lr=args.lr, pct_start=0.1,
-        total_steps=args.epochs * len(data["train_loader"]))
-    scaler = torch.amp.GradScaler("cuda", enabled=device == "cuda")
-
-    best_acc = -1.0
-    history = []
-    for epoch in range(1, args.epochs + 1):
-        train_loss, train_acc, _, _ = run_epoch(
-            model, data["train_loader"], criterion, device, optimizer, scaler, scheduler)
-        if args.full:  # nothing left to validate on: just report training progress
-            print(f"epoch {epoch:3d}/{args.epochs} | train loss {train_loss:.4f} acc {train_acc:.2%}")
-            continue
-        val_loss, val_acc, _, _ = run_epoch(model, data["val_loader"], criterion, device)
-
-        mark = ""
-        if val_acc > best_acc:
-            best_acc = val_acc
-            torch.save(model.state_dict(), BEST_PATH)
-            mark = "  <- saved"
-        history.append(dict(epoch=epoch, train_loss=train_loss, train_acc=train_acc,
-                            val_loss=val_loss, val_acc=val_acc))
-        pd.DataFrame(history).to_csv(OUT_DIR / "history.csv", index=False)
-        print(f"epoch {epoch:3d}/{args.epochs} | train loss {train_loss:.4f} acc {train_acc:.2%}"
-              f" | val loss {val_loss:.4f} acc {val_acc:.2%}{mark}")
-
-    if args.full:
-        torch.save(model.state_dict(), OUT_DIR / "last_googlenet_full.pth")
-        write_submission(model, data["test_loader"], config, device, "submission_full.csv")
-        return
-
-    # Final report on the 20% split with the best weights
-    model.load_state_dict(torch.load(BEST_PATH, map_location=device, weights_only=True))
-    _, acc, preds, targets = run_epoch(model, data["val_loader"], criterion, device)
-    print(f"\nBest model accuracy on the 20% split: {acc:.2%}\n")
-    for i, name in enumerate(CLASS_NAMES):
-        hits = [p == t for p, t in zip(preds, targets) if t == i]
-        print(f"  {name:20s} {sum(hits) / max(len(hits), 1):7.2%}  ({sum(hits)}/{len(hits)})")
-
-    write_submission(model, data["test_loader"], config, device)
+        if self.aux_logits and self.training:
+            return aux1, aux2, x
+        else:
+            return x
 
 
-if __name__ == "__main__":
-    main()
+class Inception_block(nn.Module):
+    def __init__(
+        self, in_channels, out_1x1, red_3x3, out_3x3, red_5x5, out_5x5, out_1x1pool
+    ):
+        super(Inception_block, self).__init__()
+        self.branch1 = conv_block(in_channels, out_1x1, kernel_size=1)
+
+        self.branch2 = nn.Sequential(
+            conv_block(in_channels, red_3x3, kernel_size=1),
+            conv_block(red_3x3, out_3x3, kernel_size=(3, 3), padding=1),
+        )
+
+        self.branch3 = nn.Sequential(
+            conv_block(in_channels, red_5x5, kernel_size=1),
+            conv_block(red_5x5, out_5x5, kernel_size=5, padding=2),
+        )
+
+        self.branch4 = nn.Sequential(
+            nn.MaxPool2d(kernel_size=3, stride=1, padding=1),
+            conv_block(in_channels, out_1x1pool, kernel_size=1),
+        )
+
+    def forward(self, x):
+        return torch.cat(
+            [self.branch1(x), self.branch2(x), self.branch3(x), self.branch4(x)], 1
+        )
+
+
+class InceptionAux(nn.Module):
+    def __init__(self, in_channels, num_classes):
+        super(InceptionAux, self).__init__()
+        self.relu = nn.ReLU()
+        self.dropout = nn.Dropout(p=0.7)
+        self.pool = nn.AvgPool2d(kernel_size=5, stride=3)
+        self.conv = conv_block(in_channels, 128, kernel_size=1)
+        self.fc1 = nn.Linear(2048, 1024)
+        self.fc2 = nn.Linear(1024, num_classes)
+
+    def forward(self, x):
+        x = self.pool(x)
+        x = self.conv(x)
+        x = x.reshape(x.shape[0], -1)
+        x = self.relu(self.fc1(x))
+        x = self.dropout(x)
+        x = self.fc2(x)
+        return x
+
+
+class conv_block(nn.Module):
+    def __init__(self, in_channels, out_channels, **kwargs):
+        super(conv_block, self).__init__()
+        self.relu = nn.ReLU()
+        self.conv = nn.Conv2d(in_channels, out_channels, **kwargs)
+        self.batchnorm = nn.BatchNorm2d(out_channels)
+
+    def forward(self, x):
+        return self.relu(self.batchnorm(self.conv(x)))
+

@@ -1,18 +1,26 @@
+"""
+Train GoogLeNet on 80% of the labeled data and validate on the remaining 20%.
+Run from src:  python train_GoogleNet.py            (60 epochs)
+               python train_GoogleNet.py --epochs 100
+               python train_GoogleNet.py --full     (train on 100%, keep the last epoch,
+                                                     writes submission_full.csv)
+"""
 import argparse
 from pathlib import Path
 
 import pandas as pd
 import torch
 from torch import nn
+from torch.utils.data import ConcatDataset, DataLoader
 
-from src.preprocess import CLASS_NAMES, DataConfig, build_dataloaders
 from src.models.GoogleNet import GoogLeNet
+from src.preprocess import CLASS_NAMES, DataConfig, build_dataloaders
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "outputs"
-BEST_PATH = OUT_DIR / "checkpoints" / "best_googlenet.pth"
+BEST_PATH = OUT_DIR / "best_googlenet.pth"
 
 
-def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None):
+def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None, scheduler=None):
     """One pass over the data. Trains if an optimizer is given, otherwise only evaluates."""
     training = optimizer is not None
     model.train(training)
@@ -21,7 +29,7 @@ def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None):
     for images, labels in loader:
         images, labels = images.to(device), labels.to(device)
         with torch.set_grad_enabled(training):
-            with torch.amp.autocast("cuda", enabled=False):
+            with torch.amp.autocast("cuda", enabled=device == "cuda"):
                 if training:
                     aux1, aux2, out = model(images)
                     loss = criterion(out, labels) + 0.3 * (
@@ -34,6 +42,7 @@ def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None):
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
+            scheduler.step()  # OneCycleLR steps every batch
 
         total_loss += loss.item() * labels.size(0)
         total += labels.size(0)
@@ -44,12 +53,21 @@ def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None):
     return total_loss / total, accuracy, preds, targets
 
 
-def write_submission(model, loader, config, device):
+def predict_tta(model, images):
+    """Average the 8 flips/rotations of each image (top-view has no fixed 'up')."""
+    probs = 0
+    for flipped in (images, images.flip(3)):
+        for k in range(4):
+            probs = probs + model(torch.rot90(flipped, k, (2, 3))).softmax(dim=1)
+    return probs / 8
+
+
+def write_submission(model, loader, config, device, filename="submission.csv"):
     ids, names = [], []
     model.eval()
     with torch.no_grad():
         for images, image_ids in loader:
-            names += [CLASS_NAMES[i] for i in model(images.to(device)).argmax(dim=1).tolist()]
+            names += [CLASS_NAMES[i] for i in predict_tta(model, images.to(device)).argmax(dim=1).tolist()]
             ids += list(image_ids)
 
     columns, values = ["image_id", "label"], names
@@ -60,16 +78,18 @@ def write_submission(model, loader, config, device):
         if pd.api.types.is_integer_dtype(sample[columns[1]]):
             values = [CLASS_NAMES.index(n) for n in names]
 
-    path = OUT_DIR / "submissions" / "GoogLeNet_submission.csv"
+    path = OUT_DIR / filename
     pd.DataFrame({columns[0]: ids, columns[1]: values}).to_csv(path, index=False)
     print(f"\nSubmission saved to {path}")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--epochs", type=int, default=60)
     parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--full", action="store_true",
+                        help="train on 100%% of the labeled data (no validation), keep the last epoch")
     args = parser.parse_args()
 
     torch.manual_seed(42)
@@ -78,33 +98,50 @@ def main():
     config = DataConfig(batch_size=args.batch_size, val_size=0.2, num_workers=4)
     data = build_dataloaders(config)
     print(f"device: {device} | train: {len(data['train_dataset'])} | "
-          f"test (20%): {len(data['val_dataset'])}")
+          f"val (20%): {len(data['val_dataset'])}")
+
+    if args.full:
+        # put the 20% back into training. NOTE: those images keep the validation
+        # transform (no augmentation) if preprocess.py gives val_dataset one.
+        full = ConcatDataset([data["train_dataset"], data["val_dataset"]])
+        data["train_loader"] = DataLoader(
+            full, batch_size=args.batch_size, shuffle=True, drop_last=True,
+            num_workers=config.num_workers, pin_memory=device == "cuda")
+        print(f"FULL mode: training on {len(full)} images (100%), no validation")
 
     model = GoogLeNet(aux_logits=True, num_classes=len(CLASS_NAMES)).to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-    optimizer, T_max=args.epochs, eta_min=1e-5)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.05)
+    scheduler = torch.optim.lr_scheduler.OneCycleLR(
+        optimizer, max_lr=args.lr, pct_start=0.1,
+        total_steps=args.epochs * len(data["train_loader"]))
     scaler = torch.amp.GradScaler("cuda", enabled=device == "cuda")
 
     best_acc = -1.0
     history = []
     for epoch in range(1, args.epochs + 1):
         train_loss, train_acc, _, _ = run_epoch(
-            model, data["train_loader"], criterion, device, optimizer, scaler)
-        test_loss, test_acc, _, _ = run_epoch(model, data["val_loader"], criterion, device)
-        scheduler.step()
+            model, data["train_loader"], criterion, device, optimizer, scaler, scheduler)
+        if args.full:  # nothing left to validate on: just report training progress
+            print(f"epoch {epoch:3d}/{args.epochs} | train loss {train_loss:.4f} acc {train_acc:.2%}")
+            continue
+        val_loss, val_acc, _, _ = run_epoch(model, data["val_loader"], criterion, device)
 
         mark = ""
-        if test_acc > best_acc:
-            best_acc = test_acc
+        if val_acc > best_acc:
+            best_acc = val_acc
             torch.save(model.state_dict(), BEST_PATH)
             mark = "  <- saved"
         history.append(dict(epoch=epoch, train_loss=train_loss, train_acc=train_acc,
-                            test_loss=test_loss, test_acc=test_acc))
-        pd.DataFrame(history).to_csv(OUT_DIR / "logs" / "history.csv", index=False)
+                            val_loss=val_loss, val_acc=val_acc))
+        pd.DataFrame(history).to_csv(OUT_DIR / "history.csv", index=False)
         print(f"epoch {epoch:3d}/{args.epochs} | train loss {train_loss:.4f} acc {train_acc:.2%}"
-              f" | test loss {test_loss:.4f} acc {test_acc:.2%}{mark}")
+              f" | val loss {val_loss:.4f} acc {val_acc:.2%}{mark}")
+
+    if args.full:
+        torch.save(model.state_dict(), OUT_DIR / "last_googlenet_full.pth")
+        write_submission(model, data["test_loader"], config, device, "submission_full.csv")
+        return
 
     # Final report on the 20% split with the best weights
     model.load_state_dict(torch.load(BEST_PATH, map_location=device, weights_only=True))
