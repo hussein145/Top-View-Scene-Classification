@@ -1,8 +1,3 @@
-"""
-Train GoogLeNet on 80% of the labeled data and test on the remaining 20%.
-Run from src:  python train.py            (30 epochs)
-               python train.py --epochs 50
-"""
 import argparse
 from pathlib import Path
 
@@ -14,7 +9,7 @@ from src.preprocess import CLASS_NAMES, DataConfig, build_dataloaders
 from src.models.GoogleNet import GoogLeNet
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "outputs"
-BEST_PATH = OUT_DIR / "best_googlenet.pth"
+BEST_PATH = OUT_DIR / "checkpoints" / "best_googlenet.pth"
 
 
 def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None):
@@ -65,7 +60,7 @@ def write_submission(model, loader, config, device):
         if pd.api.types.is_integer_dtype(sample[columns[1]]):
             values = [CLASS_NAMES.index(n) for n in names]
 
-    path = OUT_DIR / "submission.csv"
+    path = OUT_DIR / "submissions" / "GoogLeNet_submission.csv"
     pd.DataFrame({columns[0]: ids, columns[1]: values}).to_csv(path, index=False)
     print(f"\nSubmission saved to {path}")
 
@@ -107,7 +102,7 @@ def main():
             mark = "  <- saved"
         history.append(dict(epoch=epoch, train_loss=train_loss, train_acc=train_acc,
                             test_loss=test_loss, test_acc=test_acc))
-        pd.DataFrame(history).to_csv(OUT_DIR / "history.csv", index=False)
+        pd.DataFrame(history).to_csv(OUT_DIR / "logs" / "history.csv", index=False)
         print(f"epoch {epoch:3d}/{args.epochs} | train loss {train_loss:.4f} acc {train_acc:.2%}"
               f" | test loss {test_loss:.4f} acc {test_acc:.2%}{mark}")
 

@@ -1,8 +1,3 @@
-"""
-Create a submission from the saved GoogLeNet model (no training).
-Put this file in src/ and run from the project folder:
-    python src/predict_GoogleNet.py
-"""
 import torch
 
 from src.models.GoogleNet import GoogLeNet
