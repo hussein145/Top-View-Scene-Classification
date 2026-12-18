@@ -40,8 +40,10 @@ if torch.cuda.is_available():
 
 IMAGE_SIZE = 224
 BATCH_SIZE = 4
-NUM_EPOCHS = 20
-LEARNING_RATE = 0.0001
+#NUM_EPOCHS = 20
+#LEARNING_RATE = 0.0001
+NUM_EPOCHS = 15
+LEARNING_RATE = 0.00001
 NUM_CLASSES = 11
 
 DATA_ROOT = Path(
@@ -101,27 +103,53 @@ optimizer = AdamW(
     weight_decay=0.0001
 )
 
+checkpoint_dir = ROOT_DIR / "outputs" / "checkpoints"
+checkpoint_dir.mkdir(parents=True, exist_ok=True)
+
+
+checkpoint_path = checkpoint_dir / "VGG16_best.pt"
+
+checkpoint = torch.load(
+    checkpoint_path,
+    map_location=device,
+    weights_only=False
+)
+
+model.load_state_dict(checkpoint["model_state_dict"])
+optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+
+for param_group in optimizer.param_groups:
+    param_group["lr"] = LEARNING_RATE
+
+best_accuracy = checkpoint["best_accuracy"]
+start_epoch = checkpoint["epoch"]
+
 scheduler = CosineAnnealingLR(
     optimizer,
-    T_max=NUM_EPOCHS
+    T_max=NUM_EPOCHS,
+    eta_min=0.000001
 )
 
 
 # ==============================
 # 5. Checkpoint Directory
+
 # ==============================
 
-checkpoint_dir = ROOT_DIR / "outputs" / "checkpoints"
-checkpoint_dir.mkdir(parents=True, exist_ok=True)
+#checkpoint_dir = ROOT_DIR / "outputs" / "checkpoints"
+#checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
-best_accuracy = 0.0
+#best_accuracy = 0.0
 
 
 # ==============================
 # 6. Training Loop
 # ==============================
 
-for epoch in range(NUM_EPOCHS):
+PATIENCE = 5
+epochs_without_improvement = 0
+
+for epoch in range(start_epoch, start_epoch + NUM_EPOCHS):
 
     model.train()
 
@@ -191,7 +219,7 @@ for epoch in range(NUM_EPOCHS):
     # ==============================
 
     print(
-        f"\nEpoch [{epoch + 1}/{NUM_EPOCHS}] "
+        f"\nEpoch [{epoch + 1}/{start_epoch + NUM_EPOCHS}] "
         f"Train Loss: {train_loss:.4f} "
         f"Train Acc: {train_accuracy:.2f}% "
         f"Val Loss: {val_loss:.4f} "
@@ -214,7 +242,8 @@ for epoch in range(NUM_EPOCHS):
                 "optimizer_state_dict": optimizer.state_dict(),
                 "best_accuracy": best_accuracy,
             },
-            checkpoint_dir / "VGG16_best.pt"
+            #checkpoint_dir / "VGG16_best.pt"
+            checkpoint_dir / "VGG16_finetuned_best.pt"
         )
 
         print("Best model saved!")
