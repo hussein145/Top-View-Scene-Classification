@@ -25,8 +25,14 @@ DATA_ROOT = Path(
     "/kaggle/input/datasets/husseinyahia/top-view-scene-classification2"
 )
 
+# OLD:
+# CHECKPOINT_PATH = (
+#     ROOT_DIR / "outputs" / "checkpoints" / "VGG16_best.pt"
+# )
+
+# NEW: Fine-tuned checkpoint
 CHECKPOINT_PATH = (
-    ROOT_DIR / "outputs" / "checkpoints" / "VGG16_best.pt"
+    ROOT_DIR / "outputs" / "checkpoints" / "VGG16_finetuned_best.pt"
 )
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -70,9 +76,17 @@ model = VGG_net(
 ).to(device)
 
 checkpoint = torch.load(
-    CHECKPOINT_PATH,
-    map_location=device
+     CHECKPOINT_PATH,
+     map_location=device,
+     weights_only=False
 )
+
+# MODIFIED: Use the following instead of the call above:
+# checkpoint = torch.load(
+#     CHECKPOINT_PATH,
+#     map_location=device,
+#     weights_only=False
+# )
 
 model.load_state_dict(checkpoint["model_state_dict"])
 
@@ -133,10 +147,18 @@ submission = sample_submission[["image_id"]].merge(
 if submission["label"].isna().any():
     raise ValueError("Some test images are missing predictions!")
 
+# NEW: Check prediction count
+if len(submission) != len(data["test_df"]):
+    raise ValueError("Prediction count does not match test image count!")
+
 output_dir = ROOT_DIR / "outputs" / "submissions"
 output_dir.mkdir(parents=True, exist_ok=True)
 
-output_path = output_dir / "VGG16_submission.csv"
+# OLD:
+# output_path = output_dir / "VGG16_submission.csv"
+
+# NEW:
+output_path = output_dir / "VGG16_finetuned_submission.csv"
 
 submission.to_csv(output_path, index=False)
 
