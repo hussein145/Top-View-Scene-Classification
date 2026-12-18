@@ -42,8 +42,15 @@ if torch.cuda.is_available():
 
 IMAGE_SIZE = 224
 BATCH_SIZE = 4
-NUM_EPOCHS = 20
-LEARNING_RATE = 0.0001
+
+# Previous Training From Scratch:
+# NUM_EPOCHS = 20
+# LEARNING_RATE = 0.0001
+
+# New Fine-tuning Configuration:
+NUM_EPOCHS = 10
+LEARNING_RATE = 0.00001
+
 NUM_CLASSES = 11
 
 DATA_ROOT = Path(
@@ -91,46 +98,131 @@ print("Number of classes:", NUM_CLASSES)
 
 
 # ==============================
-# 5. Create Model From Scratch
+# 5. Create Model
 # ==============================
 
+# Previous Training From Scratch:
+# model = VGG_net(
+#     in_channels=3,
+#     num_classes=NUM_CLASSES
+# ).to(device)
+
+# New: Create the same architecture before loading saved weights.
 model = VGG_net(
     in_channels=3,
     num_classes=NUM_CLASSES
 ).to(device)
 
+
+# ==============================
+# 6. Load Previous Checkpoint
+# ==============================
+
+checkpoint_dir = ROOT_DIR / "outputs" / "checkpoints"
+
+# Previous checkpoint path:
+checkpoint_path = checkpoint_dir / "VGG16_best.pt"
+
+# Check that the checkpoint exists.
+if not checkpoint_path.exists():
+    raise FileNotFoundError(
+        f"Checkpoint not found: {checkpoint_path}"
+    )
+
+# Load the saved checkpoint.
+checkpoint = torch.load(
+    checkpoint_path,
+    map_location=device,
+    weights_only=False
+)
+
+# Load the previous model weights instead of random weights.
+model.load_state_dict(checkpoint["model_state_dict"])
+
+# Restore the previous epoch and best accuracy.
+start_epoch = checkpoint["epoch"]
+best_accuracy = float(checkpoint["best_accuracy"])
+
+print("\nPrevious Checkpoint Loaded!")
+print("Previous Epoch:", start_epoch)
+print(f"Previous Best Accuracy: {best_accuracy:.2f}%")
+
+
+# ==============================
+# 7. Loss, Optimizer and Scheduler
+# ==============================
+
 criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
 
+# Previous Training:
+# optimizer = AdamW(
+#     model.parameters(),
+#     lr=LEARNING_RATE,
+#     weight_decay=0.0001
+# )
+
+# New: Use a fresh optimizer with a smaller learning rate.
+# We are fine-tuning an already trained model.
 optimizer = AdamW(
     model.parameters(),
     lr=LEARNING_RATE,
     weight_decay=0.0001
 )
 
+# Previous Training:
+# scheduler = CosineAnnealingLR(
+#     optimizer,
+#     T_max=NUM_EPOCHS,
+#     eta_min=0.000001
+# )
+
+# New scheduler for the fine-tuning stage.
 scheduler = CosineAnnealingLR(
     optimizer,
     T_max=NUM_EPOCHS,
-    eta_min=0.000001
+    eta_min=0.0000001
 )
 
 
 # ==============================
-# 6. Checkpoint Setup
+# 8. Checkpoint Setup
 # ==============================
 
-checkpoint_dir = ROOT_DIR / "outputs" / "checkpoints"
-checkpoint_dir.mkdir(parents=True, exist_ok=True)
+# Previous Training:
+# best_accuracy = 0.0
+# best_checkpoint_path = checkpoint_dir / "VGG16_best.pt"
 
-best_accuracy = 0.0
+# New: Save fine-tuned results separately
+# to avoid overwriting the original checkpoint.
 
-best_checkpoint_path = checkpoint_dir / "VGG16_best.pt"
+best_checkpoint_path = (
+    checkpoint_dir / "VGG16_finetuned_best.pt"
+)
+
+# Save the starting checkpoint as the initial best model.
+torch.save(
+    {
+        "epoch": start_epoch,
+        "model_state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "best_accuracy": best_accuracy,
+    },
+    best_checkpoint_path
+)
+
+print("\nInitial Checkpoint Saved!")
+print("Checkpoint:", best_checkpoint_path)
 
 
 # ==============================
-# 7. Training Loop
+# 9. Training Loop
 # ==============================
 
-for epoch in range(NUM_EPOCHS):
+# Previous Training From Scratch:
+# for epoch in range(NUM_EPOCHS):
+
+# New: Continue counting from the saved epoch.
+for epoch in range(start_epoch, start_epoch + NUM_EPOCHS):
 
     model.train()
 
@@ -200,7 +292,7 @@ for epoch in range(NUM_EPOCHS):
     # ==============================
 
     print(
-        f"\nEpoch [{epoch + 1}/{NUM_EPOCHS}] "
+        f"\nEpoch [{epoch + 1}/{start_epoch + NUM_EPOCHS}] "
         f"Train Loss: {train_loss:.4f} "
         f"Train Acc: {train_accuracy:.2f}% "
         f"Val Loss: {val_loss:.4f} "
@@ -226,17 +318,18 @@ for epoch in range(NUM_EPOCHS):
             best_checkpoint_path
         )
 
-        print("Best model saved!")
+        print("New Best Model Saved!")
 
+        print("Best Accuracy:", best_accuracy)
         print("Checkpoint:", best_checkpoint_path)
 
 
 # ==============================
-# 8. Training Finished
+# 10. Training Finished
 # ==============================
 
 print("\n" + "=" * 50)
-print("Training Finished!")
+print("Fine-tuning Finished!")
 print(f"Best Validation Accuracy: {best_accuracy:.2f}%")
 print("Best Checkpoint:", best_checkpoint_path)
 print("=" * 50)
