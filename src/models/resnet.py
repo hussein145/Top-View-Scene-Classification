@@ -3,7 +3,7 @@ import torch.nn as nn
 from ..preprocess import build_dataloaders
 
 class BasicBlock(nn.Module):
-  expansion = 1;
+  expansion = 1
   def __init__(self, in_channels, out_channels, stride=1):
     super(BasicBlock, self).__init__()
 

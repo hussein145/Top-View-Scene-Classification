@@ -1,3 +1,5 @@
+outputs/checkpoints/test/
+outputs/checkpoints/New folder/
 Data/
 *.zip
 # Byte-compiled / optimized / DLL files
