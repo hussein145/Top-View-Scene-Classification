@@ -24,39 +24,60 @@ def main():
 
     os.makedirs("outputs/checkpoints", exist_ok=True)
     train_loader = data["train_loader"]
-    print(len(train_loader.dataset))
     val_loader = data["val_loader"]
     best_acc = 0.0
 
+    print(f"training size: {len(train_loader.dataset)} | testing size: {len(val_loader.dataset)}")
     print(f"Training {name} on {device} for {epochs} epochs")
 
     for epoch in range(epochs):
+        # ---------------- Train ----------------
         model.train()
+        train_loss, train_correct, train_total = 0.0, 0, 0
         for images, labels in train_loader:
+            images, labels = images.to(device), labels.to(device)
+
             optimizer.zero_grad()
-            loss = loss_fn(model(images.to(device)), labels.to(device))
+            outputs = model(images)
+            loss = loss_fn(outputs, labels)
             loss.backward()
             optimizer.step()
 
+            train_loss += loss.item() * labels.size(0)   # weight by batch size
+            train_correct += (outputs.argmax(dim=1) == labels).sum().item()
+            train_total += labels.size(0)
+
         scheduler.step()
 
-        # Evaluate on validation set before deciding whether to save
+        # ---------------- Validation ----------------
         model.eval()
-        correct, total = 0, 0
+        val_loss, val_correct, val_total = 0.0, 0, 0
         with torch.inference_mode():
             for images, labels in val_loader:
-                preds = model(images.to(device)).argmax(dim=1)
-                correct += (preds == labels.to(device)).sum().item()
-                total += labels.size(0)
+                images, labels = images.to(device), labels.to(device)
+                outputs = model(images)
 
-        val_acc = correct / total
+                val_loss += loss_fn(outputs, labels).item() * labels.size(0)
+                val_correct += (outputs.argmax(dim=1) == labels).sum().item()
+                val_total += labels.size(0)
+
+        train_loss /= train_total
+        train_acc = train_correct / train_total
+        val_loss /= val_total
+        val_acc = val_correct / val_total
+
         status = ""
         if val_acc > best_acc:
             best_acc = val_acc
             torch.save(model.state_dict(), f"outputs/checkpoints/{name}_best.pt")
             status = " -> new best saved!"
 
-        print(f"Epoch {epoch + 1}/{epochs} | val_acc: {val_acc:.2%} | lr: {scheduler.get_last_lr()[0]:.6f}{status}")
+        print(
+            f"Epoch {epoch + 1}/{epochs} | "
+            f"train_loss: {train_loss:.4f} | train_acc: {train_acc:.2%} | "
+            f"val_loss: {val_loss:.4f} | val_acc: {val_acc:.2%} | "
+            f"lr: {scheduler.get_last_lr()[0]:.6f}{status}"
+        )
 
     print(f"Best validation accuracy: {best_acc:.2%}")
 
