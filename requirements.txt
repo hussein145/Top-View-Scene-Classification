@@ -1,0 +1,13 @@
+# Core deep-learning framework
+torch
+torchvision
+
+# Data processing
+numpy
+pandas
+Pillow
+scikit-learn
+
+# Application / dataset utilities
+streamlit
+kagglehub
