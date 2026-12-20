@@ -1,7 +1,3 @@
-"""
-Train GoogLeNet. Add --full to train on 100% of the labeled data (no validation,
-keeps the last epoch) and --tta to average 8 flips/rotations when predicting.
-"""
 import argparse
 from pathlib import Path
 
@@ -73,7 +69,6 @@ def write_submission(model, loader, config, device,
     if config.sample_submission_csv.exists():
         sample = pd.read_csv(config.sample_submission_csv)
         columns = list(sample.columns[:2])
-        # if the sample uses numbers for classes, write numbers too
         if pd.api.types.is_integer_dtype(sample[columns[1]]):
             values = [CLASS_NAMES.index(n) for n in names]
 
@@ -102,8 +97,6 @@ def main():
           f"test (20%): {len(data['val_dataset'])}")
 
     if args.full:
-        # put the 20% back into training. NOTE: those images keep the validation
-        # transform (no augmentation) if preprocess.py gives val_dataset one.
         full = ConcatDataset([data["train_dataset"], data["val_dataset"]])
         data["train_loader"] = DataLoader(
             full, batch_size=args.batch_size, shuffle=True, drop_last=True,
@@ -122,7 +115,7 @@ def main():
     for epoch in range(1, args.epochs + 1):
         train_loss, train_acc, _, _ = run_epoch(
             model, data["train_loader"], criterion, device, optimizer, scaler)
-        if args.full:  # nothing left to validate on: just report training progress
+        if args.full: 
             scheduler.step()
             print(f"epoch {epoch:3d}/{args.epochs} | train loss {train_loss:.4f} acc {train_acc:.2%}")
             continue
@@ -146,7 +139,6 @@ def main():
                          "GoogLeNet_full_submission.csv", args.tta)
         return
 
-    # Final report on the 20% split with the best weights
     model.load_state_dict(torch.load(BEST_PATH, map_location=device, weights_only=True))
     _, acc, preds, targets = run_epoch(model, data["val_loader"], criterion, device)
     print(f"\nBest model accuracy on the 20% split: {acc:.2%}\n")

@@ -2,7 +2,6 @@ import argparse
 import sys
 from pathlib import Path
 
-# lets "from src..." work when this file is run as a script from a sub-folder
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import torch
