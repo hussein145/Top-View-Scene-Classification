@@ -87,7 +87,7 @@ class ResNet(nn.Module):
     out = self.layer3(out)
     out = self.layer4(out)
     out = self.avg_pooling(out)
-    out = out.view(out.size(0), -1)
+    out = out.view(out.size(0), -1) # flattens the 4D feature map into a 2D tensor
     out = self.fc(out)
     return out
 

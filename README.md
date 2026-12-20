@@ -9,3 +9,8 @@ python -m scripts.train_resNet model_name epochs
 ```
 python -m scripts.predict_resNet model_name
 ```
+
+### run gui
+```
+streamlit run app.py
+```

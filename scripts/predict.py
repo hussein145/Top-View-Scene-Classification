@@ -12,6 +12,8 @@ from src.preprocess import (
 )
 
 from src.models.resnet import ResNet18, ResNet34, ResNet50
+from src.models.vgg import VGG_net
+
 from src.models.GoogleNet import GoogLeNet
 
 from src.models.transformer import VisionTransformer
@@ -47,7 +49,7 @@ EVAL_TF = get_eval_transforms(DATA_CONFIG.image_size)
 
 MODELS = {
     "resnet18": lambda: ResNet18(),
-
+    "VGG16_finetuned": lambda: VGG_net(),
     "googlenet": lambda: GoogLeNet(
         aux_logits=True,
         num_classes=len(CLASS_NAMES)

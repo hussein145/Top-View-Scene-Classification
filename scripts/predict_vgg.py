@@ -22,7 +22,7 @@ BATCH_SIZE = 4
 NUM_CLASSES = 11
 
 DATA_ROOT = Path(
-    "/kaggle/input/datasets/husseinyahia/top-view-scene-classification2"
+    "D:/Hussein/Projects/Neural Network/"
 )
 
 # OLD:

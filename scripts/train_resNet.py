@@ -43,7 +43,7 @@ def main():
             loss.backward()
             optimizer.step()
 
-            train_loss += loss.item() * labels.size(0)   # weight by batch size
+            train_loss += loss.item() * labels.size(0)   
             train_correct += (outputs.argmax(dim=1) == labels).sum().item()
             train_total += labels.size(0)
 
